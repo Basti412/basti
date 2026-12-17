@@ -67,6 +67,17 @@ Unter „Einstellungen → Speichern“ entsteht eine passwortgeschützte Sicher
 - Benötigt einen sicheren Kontext (https, localhost oder lokal geöffnete Datei in aktuellen Browsern).
 - Die laufende Speicherung im Browser (`localStorage`) ist nicht verschlüsselt; sie ist durch das Gerät bzw. Browserprofil geschützt.
 
+## Leitlinien-Umschaltung: gültige Leitlinie / Entwurf 2026
+Die App kennt zwei Fassungen, umschaltbar auf der Übersicht, im Diagnoseweg, in der Auswertung und unter „Einstellungen → Ansicht → Leitlinie“. Standard ist die **gültige S3-Leitlinie ADHS** (AWMF 028-045). Die Wahl wird gespeichert; Antworten bleiben beim Umschalten erhalten.
+
+Der **Entwurf 2026** folgt der Konsultationsfassung vom 22.05.2026 (AWMF 028-045 KF, Kommentierungsfrist bis Juni 2026, noch nicht final). Die Inhalte sind nach veröffentlichten Zusammenfassungen umgesetzt, nicht nach dem Wortlaut des Entwurfs:
+
+- **Zusätzliche Pflicht-Etappen:** Teilhabe (9 eigene Items zu den ICF-Lebensbereichen), Wohlbefinden (WHO-5, Index 0–100, auffällig ≤ 50, deutlich ≤ 28) sowie Ernährung, Körper & Lebensphase (Essverhalten, Stoffwechsel, neu aufgetretene Beschwerden, Wechseljahre, Angehörige).
+- **Auswertung:** Teilhabe-Einschränkung in ≥ 2 Bereichen zählt zu Kriterium D (+0,5 Punkte). Die dimensionale Symptomstärke heute wird angezeigt. Bei untypischem Bild (weniger als 4 deutliche Symptome je Bereich, Screening negativ, aber Symptomstärke ≥ 40 %, Beeinträchtigung und Hinweise aus der Kindheit) lautet die Tendenz „teilweise – Abklärung sinnvoll“ (erweiterte Indikation). Erscheinungsbild zusätzlich nach ICD-11 (6A05.0/.1/.2).
+- **Inhalte:** Diagnoseweg mit „Was ist neu“, ICD-11-Hinweis, angepasste Schritte; zusätzliche Fragen an die Ärztin bzw. den Arzt; Unterlage „Stoffwechselwerte“; Bericht nennt die Grundlage und führt die neuen Ergebnisse und Quellen auf.
+
+Technisch: Module, Felder und Checklisten-Einträge mit `only: 'entwurf2026'` erscheinen nur in dieser Fassung (`onlyOk`/`mods()` in `app.js`).
+
 ## Wichtige Hinweise
 - Die App stellt **keine Diagnose** und ist **nicht validiert**.
 - Geschützte Instrumente (ASRS, WURS-K, ADHS-SB/HASE, DIVA-5, CAARS, WRI, WFIRS) sind **nicht im Original** enthalten. Die App bildet ihre Inhalte mit eigenen Formulierungen ab. Wörtlich übernommen sind nur die frei verwendbaren Bögen PHQ-9, GAD-7 und AUDIT-C.

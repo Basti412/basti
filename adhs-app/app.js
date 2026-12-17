@@ -7,9 +7,16 @@
   const dec = (x) => Number(x).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const MOD = Object.fromEntries(MODULES.map((m) => [m.id, m]));
+  /* Leitlinien-Fassung: 'gueltig' (S3-Leitlinie in Kraft) oder 'entwurf2026' (Konsultationsfassung 22.05.2026).
+     Elemente mit `only` erscheinen nur in der passenden Fassung; Antworten bleiben beim Umschalten erhalten. */
+  const LL = () => (state.ui.leitlinie === 'entwurf2026' ? 'entwurf2026' : 'gueltig');
+  const isDraft = () => LL() === 'entwurf2026';
+  const onlyOk = (x) => !x.only || x.only === LL();
+  const mods = () => MODULES.filter(onlyOk);
+  const LL_NAME = { gueltig: 'Gültige S3-Leitlinie', entwurf2026: 'Leitlinien-Entwurf 2026' };
 
   /* ---------- Zustand ---------- */
-  const UI_DEFAULT = { mode: 'fokus', text: 'normal', autoNext: true, calm: false, pause: true, speak: true };
+  const UI_DEFAULT = { mode: 'fokus', text: 'normal', autoNext: true, calm: false, pause: true, speak: true, leitlinie: 'gueltig' };
   let state = blank();
   function blank(keepUi) { return { v: 1, answers: {}, ablauf: {}, praxen: [], updated: null, pos: {}, last: null, ui: Object.assign({}, UI_DEFAULT, keepUi || {}) }; }
   function load() {
@@ -58,7 +65,7 @@
     { id: 'kennt', label: 'Wie gut kennst du die Person im beurteilten Zeitraum?', type: 'select', req: true, options: ['Sehr gut', 'Gut', 'Mittel', 'Eher wenig'] }
   ];
   function fieldsOf(m) {
-    if (m.type === 'form') return m.sections.flatMap((s) => s.fields);
+    if (m.type === 'form') return m.sections.flatMap((s) => s.fields).filter(onlyOk);
     if (m.type === 'dsm') return m.extra || [];
     if (m.type === 'fremd') return FREMD_FIELDS;
     return [];
@@ -67,7 +74,7 @@
   function progress(m) {
     let total = 0, done = 0;
     if (m.type === 'checklist') {
-      m.groups.forEach((g) => g.items.forEach((it) => { total++; const s = val(m.id, it.id); if (s && s !== 'offen') done++; }));
+      m.groups.forEach((g) => g.items.filter(onlyOk).forEach((it) => { total++; const s = val(m.id, it.id); if (s && s !== 'offen') done++; }));
       return { total, done };
     }
     itemsOf(m).forEach((it) => { total++; if (filled(val(m.id, it.id))) done++; });
@@ -75,7 +82,7 @@
     return { total, done };
   }
   const complete = (m) => { const p = progress(m); return p.total > 0 && p.done === p.total; };
-  const requiredMods = () => MODULES.filter((m) => m.required);
+  const requiredMods = () => mods().filter((m) => m.required);
   const allRequiredDone = () => requiredMods().every(complete);
 
   /* ---------- Auswertung ---------- */
@@ -153,6 +160,25 @@
     if (yes('ti1')) f.push({ lvl: 'info', t: 'Tics', d: 'Häufige Begleiterscheinung von ADHS; relevant für die Behandlungsplanung.' });
     const herz = (val('anamnese', 'herz') || []).filter((x) => x !== 'Nichts davon');
     if (herz.length) f.push({ lvl: 'info', t: 'Herz-Kreislauf-Risiken: ' + herz.join(', '), d: 'Wichtig vor einer möglichen Stimulanzienbehandlung (kardiologische Abklärung).' });
+    // Leitlinien-Entwurf 2026: Teilhabe, Wohlbefinden, Ernährung/Stoffwechsel/Lebensphase
+    const tdoms = {};
+    TEILHABE_ITEMS.forEach((it) => { const v = Number(val('teilhabe', it.id)); if (tdoms[it.dom] === undefined) tdoms[it.dom] = 0; if (!isNaN(v)) tdoms[it.dom] = Math.max(tdoms[it.dom], v); });
+    r.teil = { doms: tdoms, impaired: Object.values(tdoms).filter((v) => v >= 2).length, done: complete(MOD.teilhabe) };
+    const whoRaw = sumOf('wohlbefinden', WHO5_ITEMS);
+    r.who5 = { raw: whoRaw, index: whoRaw * 4, done: complete(MOD.wohlbefinden) };
+    r.dim = Math.round(((r.adult.sIa + r.adult.sHi) / 54) * 100);
+    if (isDraft()) {
+      const sy = (k) => val('stoffwechsel', k) === 'ja';
+      const sf = (o) => f.push(Object.assign({ src: 'stoffwechsel' }, o));
+      if (sy('es2') || ['Ja, aktuell', 'Vermutet, nicht abgeklärt'].includes(val('stoffwechsel', 'es5'))) sf({ lvl: 'warn', t: 'Essanfälle oder Essstörung', d: 'ADHS geht gehäuft mit Essanfällen einher. Der Leitlinien-Entwurf 2026 sieht vor, Essverhalten systematisch zu berücksichtigen.' });
+      else if (sy('es1') || sy('es3') || sy('es4')) sf({ lvl: 'info', t: 'Unregelmäßiges oder impulsives Essverhalten', d: 'Im Termin ansprechen; kann Energie und Konzentration beeinflussen.' });
+      const met = [['me1', 'Gewicht'], ['me2', 'Blutzucker'], ['me3', 'Blutfette']].filter(([k]) => sy(k)).map(([, l]) => l);
+      if (met.length) sf({ lvl: 'info', t: 'Stoffwechsel: ' + met.join(', '), d: 'Wichtig für die Gesamteinschätzung und eine mögliche Medikation.' });
+      if (sy('lp1')) sf({ lvl: 'warn', t: 'Neu aufgetretene Konzentrations- oder Gedächtnisprobleme', d: 'Beschwerden, die erst später im Leben neu auftreten, müssen auf andere Ursachen untersucht werden (z. B. Schlaf, Hormone, neurologische Erkrankungen).' });
+      if (/^Ja, (deutlich|etwas) stärker/.test(val('stoffwechsel', 'lp3') || '')) sf({ lvl: 'info', t: 'Beschwerden verstärkt in den Wechseljahren', d: 'Hormonelle Einflüsse (z. B. Perimenopause) werden im Leitlinien-Entwurf 2026 ausdrücklich berücksichtigt.' });
+      if (sy('an1')) sf({ lvl: 'info', t: 'Angehörige belastet', d: 'Der Leitlinien-Entwurf 2026 betont Information und Unterstützung für Angehörige.' });
+      if (r.who5.done && r.who5.index <= 50) f.push({ src: 'wohlbefinden', lvl: 'warn', t: `Wohlbefinden vermindert (WHO-5: ${r.who5.index} von 100)`, d: 'Ein Wert bis 50 spricht für eine eingeschränkte Lebensqualität und sollte auch im Hinblick auf eine Depression besprochen werden.' });
+    }
     r.flags = f;
     return r;
   }
@@ -165,33 +191,42 @@
     const early = r.crit.beginn === 'Vor dem 12. Lebensjahr';
     const child = (kStrong || (kSome && r.wurs.pos)) ? 'deutlich' : (kSome || r.wurs.pos || early) ? 'teilweise' : 'kaum';
     const onlyPhases = r.crit.phasen === 'Ja, nur in bestimmten Phasen';
+    const draft = isDraft();
+    const D = r.crit.D || (draft && r.teil.impaired >= 2);
+    const atypisch = draft && A === 'nicht erfüllt' && !r.asrs.pos && r.dim >= 40 && D && child !== 'kaum';
     const points = [];
     const add = (p, label) => points.push({ p, label });
     add(A === 'erfüllt' ? 3 : A === 'grenzwertig' ? 1.5 : 0, `Kriterium A heute (≥ 5 von 9 in einem Bereich): ${A} – Unaufmerksamkeit ${r.adult.ia}/9, Hyperaktivität/Impulsivität ${r.adult.hi}/9`);
     add(r.asrs.pos ? 1 : 0, `Screening Teil A: ${r.asrs.partA} von 6 auffällig (Schwelle 4) – ${r.asrs.pos ? 'positiv' : 'negativ'}`);
     add(child === 'deutlich' ? 2 : child === 'teilweise' ? 1 : 0, `Hinweise aus der Kindheit: ${child} – Checkliste ${r.child.ia}/9 bzw. ${r.child.hi}/9, Kindheitsskala ${r.wurs.sum}/${r.wurs.max}, Beginn: ${r.crit.beginn}`);
     add(r.crit.C ? 1 : 0, `Mehrere Lebensbereiche betroffen (Kriterium C): ${r.crit.bereiche.length}`);
-    add(r.crit.D ? 1 : 0, `Deutliche Beeinträchtigung (Kriterium D): ${r.func.impaired} Bereiche mit „oft“ oder häufiger, Selbsteinschätzung „${r.crit.beeintr}“`);
+    add(D ? 1 : 0, `Deutliche Beeinträchtigung (Kriterium D): ${r.func.impaired} Alltagsbereiche mit „oft“ oder häufiger${draft ? `, Teilhabe in ${r.teil.impaired} von 4 Bereichen deutlich eingeschränkt` : ''}, Selbsteinschätzung „${r.crit.beeintr}“`);
+    if (draft) add(r.teil.impaired >= 2 ? 0.5 : 0, `Teilhabe eingeschränkt (Entwurf 2026): ${r.teil.impaired} von 4 Lebensbereichen deutlich`);
+    if (draft) add(0, `Dimensionale Ausprägung heute (Entwurf 2026): ${r.dim} % der möglichen Symptomstärke`);
     add(r.emo.mean >= 1.5 ? 0.5 : 0, `Emotionale Dysregulation/Desorganisation: Mittelwert ${dec(r.emo.mean)} von 3`);
     if (r.fremdA.done) { const m = Math.max(r.fremdA.ia, r.fremdA.hi); add(m >= 5 ? 0.5 : m < 3 ? -0.5 : 0, `Fremdbeurteilung heute: ${r.fremdA.ia}/9 bzw. ${r.fremdA.hi}/9 – ${m >= 5 ? 'bestätigt' : m < 3 ? 'bestätigt eher nicht' : 'teilweise'}`); }
     if (r.fremdK.done) { const m = Math.max(r.fremdK.ia, r.fremdK.hi); add(m >= 6 ? 0.5 : m < 3 ? -0.5 : 0, `Fremdbeurteilung Kindheit: ${r.fremdK.ia}/9 bzw. ${r.fremdK.hi}/9 – ${m >= 6 ? 'bestätigt' : m < 3 ? 'bestätigt eher nicht' : 'teilweise'}`); }
     const score = points.reduce((s, x) => s + x.p, 0);
-    const max = 8.5 + (r.fremdA.done ? 0.5 : 0) + (r.fremdK.done ? 0.5 : 0);
+    const max = 8.5 + (draft ? 0.5 : 0) + (r.fremdA.done ? 0.5 : 0) + (r.fremdK.done ? 0.5 : 0);
     let level;
-    if (A === 'erfüllt' && child !== 'kaum' && r.crit.C && r.crit.D && !onlyPhases) level = 'hoch';
-    else if (A !== 'nicht erfüllt' || r.asrs.pos) level = 'mittel';
+    if (A === 'erfüllt' && child !== 'kaum' && r.crit.C && D && !onlyPhases) level = 'hoch';
+    else if (A !== 'nicht erfüllt' || r.asrs.pos || atypisch) level = 'mittel';
     else level = 'gering';
     let pres = null;
     if (r.adult.ia >= 5 && r.adult.hi >= 5) pres = 'gemischtes Erscheinungsbild (Unaufmerksamkeit und Hyperaktivität/Impulsivität)';
     else if (r.adult.ia >= 5) pres = 'vorwiegend unaufmerksames Erscheinungsbild';
     else if (r.adult.hi >= 5) pres = 'vorwiegend hyperaktiv-impulsives Erscheinungsbild';
+    let icd11 = null;
+    if (draft && pres) icd11 = r.adult.ia >= 5 && r.adult.hi >= 5 ? '6A05.2 (kombiniertes Erscheinungsbild)' : r.adult.ia >= 5 ? '6A05.0 (vorwiegend unaufmerksames Erscheinungsbild)' : '6A05.1 (vorwiegend hyperaktiv-impulsives Erscheinungsbild)';
     const notes = [];
+    if (atypisch) notes.push('Die Zahl deutlich ausgeprägter Symptome liegt unter der Schwelle, die Beschwerden sind aber insgesamt deutlich und beeinträchtigen dich spürbar. Der Leitlinien-Entwurf 2026 empfiehlt eine Diagnostik ausdrücklich auch bei untypischem Beschwerdebild.');
+    if (draft && r.who5.done && r.who5.index <= 50) notes.push(`Dein Wohlbefinden ist vermindert (WHO-5: ${r.who5.index} von 100). Das sollte im Termin besprochen werden – auch, um eine Depression abzugrenzen.`);
     if (r.crit.beginn === 'Erst im Erwachsenenalter') notes.push('Du gibst einen Beginn erst im Erwachsenenalter an. Die Diagnosekriterien verlangen mehrere Symptome vor dem 12. Lebensjahr. Häufig zeigen sich Symptome in der Kindheit nur abgeschwächt oder wurden durch Struktur ausgeglichen – das muss im Interview genau geklärt werden.');
     if (onlyPhases) notes.push('Die Merkmale treten laut deiner Angabe nur in bestimmten Phasen auf. Das spricht eher dafür, dass eine andere Ursache die Beschwerden (mit) erklärt (Kriterium E).');
     if (r.crit.dauer === 'Nein') notes.push('Die Merkmale bestehen laut Angabe nicht seit mindestens 6 Monaten durchgehend.');
     if (r.flags.some((x) => x.lvl !== 'info')) notes.push('Es gibt Hinweise auf weitere Beschwerdebilder (siehe unten). Diese können ADHS-ähnliche Symptome erzeugen oder zusätzlich bestehen und machen eine sorgfältige Abgrenzung nötig.');
     if (!r.fremdA.done || !r.fremdK.done) notes.push('Nicht alle Fremdbeurteilungen liegen vor. Deine Einschätzung wird aussagekräftiger, wenn Bezugspersonen ihre Sicht ergänzen.');
-    return { A, child, level, score, max, points, pres, notes };
+    return { A, child, level, score, max, points, pres, icd11, notes, draft };
   }
 
   const LEVEL_TEXT = {
@@ -202,11 +237,13 @@
 
   /* ---------- Einzelauswertung je Fragebogen ---------- */
   const EVAL_GROUPS = [
-    { title: 'ADHS-Merkmale (Selbstbeurteilung)', ids: ['asrs', 'dsm-aktuell', 'dsm-kindheit', 'kindheit-skala', 'emotion', 'alltag'] },
+    { title: 'ADHS-Merkmale (Selbstbeurteilung)', ids: ['asrs', 'dsm-aktuell', 'dsm-kindheit', 'kindheit-skala', 'emotion', 'alltag', 'teilhabe', 'wohlbefinden'] },
     { title: 'Sicht von außen (Fremdbeurteilung)', ids: ['fremd-aktuell', 'fremd-kindheit'] },
-    { title: 'Abgrenzung zu anderen Ursachen', ids: ['phq9', 'gad7', 'differenzial'] }
+    { title: 'Abgrenzung zu anderen Ursachen', ids: ['phq9', 'gad7', 'differenzial', 'stoffwechsel'] }
   ];
   const EVAL_IDS = EVAL_GROUPS.flatMap((g) => g.ids);
+  // nur die Fragebögen der gewählten Leitlinien-Fassung
+  const evalGroups = () => EVAL_GROUPS.map((g) => ({ title: g.title, ids: g.ids.filter((id) => onlyOk(MOD[id])) }));
   const TAGS = {
     adhs: ['Kaum ADHS-typisch', 'Teilweise ADHS-typisch', 'Deutlich ADHS-typisch'],
     screen: ['Screening unauffällig', 'Grenzbereich', 'Screening positiv'],
@@ -308,8 +345,42 @@
         if (isP && r.phq.item9 > 0) e.details.push('Frage 9 (Gedanken an Tod oder Selbstverletzung) wurde nicht mit „überhaupt nicht“ beantwortet. Bitte unbedingt ansprechen.');
         break;
       }
+      case 'teilhabe': {
+        e.kind = 'impair'; e.value = r.teil.impaired; e.max = Object.keys(r.teil.doms).length; e.cuts = [1, 2];
+        e.unit = `von ${e.max} Lebensbereichen deutlich eingeschränkt`; e.legend = 'kein Bereich · 1 Bereich · ab 2 Bereichen';
+        i = lvIdx(e.value, e.cuts);
+        const ds = Object.entries(r.teil.doms).filter(([, v]) => v >= 2).map(([d]) => d);
+        if (ds.length) e.details.push('Eingeschränkt: ' + ds.join(', '));
+        e.details.push('Nur im Leitlinien-Entwurf 2026 erhoben.');
+        e.text = ['Deine Teilhabe am Leben ist kaum eingeschränkt.',
+          'Ein Lebensbereich ist deutlich eingeschränkt.',
+          'Mehrere Lebensbereiche sind deutlich eingeschränkt. Der Leitlinien-Entwurf 2026 gewichtet genau diese Beeinträchtigung stärker als die reine Zahl der Symptome.'][i];
+        break;
+      }
+      case 'wohlbefinden': {
+        e.kind = 'other'; e.invert = true; e.value = r.who5.index; e.max = 100; e.cuts = [29, 51];
+        e.unit = 'von 100 (höher = besser)'; e.legend = 'deutlich vermindert 0–28 · vermindert 29–50 · unauffällig ab 51';
+        i = e.value < 29 ? 2 : e.value < 51 ? 1 : 0;
+        e.tag = ['Wohlbefinden unauffällig', 'Wohlbefinden vermindert', 'Wohlbefinden deutlich vermindert'][i];
+        e.text = ['Dein Wohlbefinden liegt im unauffälligen Bereich.',
+          'Dein Wohlbefinden ist vermindert. Bitte im Termin ansprechen.',
+          'Dein Wohlbefinden ist deutlich vermindert. Das sollte ärztlich abgeklärt werden, auch im Hinblick auf eine Depression.'][i];
+        e.details.push(`Rohwert ${r.who5.raw} von 25 (× 4 = Index)`, 'Nur im Leitlinien-Entwurf 2026 erhoben.');
+        break;
+      }
+      case 'stoffwechsel': {
+        const fl = r.flags.filter((f) => f.src === 'stoffwechsel');
+        e.kind = 'diff'; e.value = fl.length; e.max = Math.max(6, fl.length); e.cuts = [1, 3];
+        e.unit = 'Bereiche mit Hinweisen'; e.legend = 'keine · 1–2 · ab 3';
+        i = lvIdx(e.value, e.cuts);
+        fl.forEach((f) => e.details.push(f.t));
+        e.text = ['Aus Ernährung, Körper und Lebensphase ergeben sich keine besonderen Hinweise.',
+          'Einzelne Punkte sollten im Termin besprochen werden.',
+          'Mehrere Punkte sollten im Termin besprochen werden; sie können Beschwerden mitbeeinflussen.'][i];
+        break;
+      }
       case 'differenzial': {
-        const fl = r.flags.filter((f) => !/PHQ-9|GAD-7|Herz-Kreislauf/.test(f.t));
+        const fl = r.flags.filter((f) => !f.src && !/PHQ-9|GAD-7|Herz-Kreislauf/.test(f.t));
         e.kind = 'diff'; e.value = fl.length; e.max = Math.max(6, fl.length); e.cuts = [1, 3];
         e.unit = 'Bereiche mit Hinweisen'; e.legend = 'keine · 1–2 · ab 3';
         i = lvIdx(e.value, e.cuts);
@@ -333,7 +404,8 @@
     }
     const pct = (x) => Math.max(0, Math.min(100, (x / e.max) * 100));
     const segs = [[0, e.cuts[0]], [e.cuts[0], e.cuts[1]], [e.cuts[1], e.max]];
-    const bar = `<div class="ev-bar" role="img" aria-label="${esc(`${num(e.value)} ${e.unit}. Tendenz: ${e.tag}`)}">${segs.map(([a, b], k) => `<span class="seg s${k}" style="flex:${Math.max(0, b - a)}"></span>`).join('')}<i style="left:${pct(e.value)}%"></i></div>`;
+    const segCls = e.invert ? [2, 1, 0] : [0, 1, 2];
+    const bar = `<div class="ev-bar" role="img" aria-label="${esc(`${num(e.value)} ${e.unit}. Tendenz: ${e.tag}`)}">${segs.map(([a, b], k) => `<span class="seg s${segCls[k]}" style="flex:${Math.max(0, b - a)}"></span>`).join('')}<i style="left:${pct(e.value)}%"></i></div>`;
     return `<article class="ev lvl-${e.level} k-${e.kind}${opts.big ? ' big' : ''}">
       <header class="ev-h"><h3>${esc(e.title)}</h3><span class="ev-tag">${esc(e.tag)}</span></header>
       <p class="ev-score"><b>${num(e.value)}</b> <span>${esc(e.unit)}</span></p>
@@ -343,14 +415,15 @@
     </article>`;
   }
   function evalSection(r) {
-    const evs = EVAL_IDS.map((id) => evalModule(id, r));
+    const groups = evalGroups();
+    const evs = groups.flatMap((g) => g.ids).map((id) => evalModule(id, r));
     const done = evs.filter((e) => e.done);
     const counts = { hoch: 0, mittel: 0, gering: 0 };
     done.filter((e) => ['adhs', 'screen'].includes(e.kind)).forEach((e) => { counts[e.level]++; });
     return `<section class="evals" aria-labelledby="ev-h"><h2 id="ev-h">Ergebnisse der einzelnen Fragebögen</h2>
       <p class="help">Jeder Fragebogen wird für sich eingeordnet, sobald er vollständig ist. Die Gesamteinschätzung oben fasst diese Ergebnisse nach den Diagnosekriterien zusammen. ${done.length} von ${evs.length} Fragebögen sind ausgewertet${done.length ? ` – davon Screening und Symptomskalen ${counts.hoch}× auffällig, ${counts.mittel}× im Grenzbereich, ${counts.gering}× unauffällig` : ''}.</p>
       <div class="ev-overview" role="list">${evs.map((e) => `<a role="listitem" href="#ev-${e.id}" class="ev-chip ${e.done ? 'lvl-' + e.level + ' k-' + e.kind : 'pending'}"><span>${esc(MOD[e.id].title)}</span><b>${e.done ? esc(e.tag) : 'offen'}</b></a>`).join('')}</div>
-      ${EVAL_GROUPS.map((g) => `<h3 class="ev-gh">${esc(g.title)}</h3><div class="ev-grid">${g.ids.map((id) => `<div id="ev-${id}">${evalCard(evs.find((e) => e.id === id))}</div>`).join('')}</div>`).join('')}
+      ${groups.map((g) => `<h3 class="ev-gh">${esc(g.title)}</h3><div class="ev-grid">${g.ids.map((id) => `<div id="ev-${id}">${evalCard(evs.find((e) => e.id === id))}</div>`).join('')}</div>`).join('')}
     </section>`;
   }
   function resultSlot(m) {
@@ -431,7 +504,7 @@
   function stepsOf(m) {
     const s = [];
     if (m.type === 'fremd') s.push({ kind: 'fields', title: 'Wer füllt diesen Bogen aus?', fields: FREMD_FIELDS });
-    if (m.type === 'form') m.sections.forEach((sec) => s.push({ kind: 'fields', title: sec.title, fields: sec.fields }));
+    if (m.type === 'form') m.sections.forEach((sec) => s.push({ kind: 'fields', title: sec.title, fields: sec.fields.filter(onlyOk) }));
     const items = itemsOf(m);
     items.forEach((it, i) => s.push({ kind: 'item', it, n: i + 1, total: items.length }));
     if (m.type === 'dsm' && m.extra) s.push({ kind: 'fields', title: 'Zum Schluss: Beginn, Dauer und Lebensbereiche', fields: m.extra });
@@ -493,7 +566,7 @@
   }
   function nextModule(fromId) {
     // zuerst die nächste unvollständige Pflicht-Etappe, sonst die nächste empfohlene
-    const order = MODULES.filter((x) => x.required || x.recommended);
+    const order = mods().filter((x) => x.required || x.recommended);
     const i = order.findIndex((x) => x.id === fromId);
     const after = order.slice(i + 1).concat(order.slice(0, Math.max(0, i)));
     return after.find((x) => x.required && !complete(x)) || after.find((x) => !complete(x)) || (allRequiredDone() ? MOD.auswertung : null);
@@ -511,14 +584,14 @@
   }
   const reduceMotion = () => state.ui.calm || matchMedia('(prefers-reduced-motion: reduce)').matches;
   function navFooter(m) {
-    const order = MODULES.filter((x) => x.type !== 'dashboard');
+    const order = mods().filter((x) => x.type !== 'dashboard');
     const i = order.findIndex((x) => x.id === m.id);
     const prev = order[i - 1], next = order[i + 1];
     return `<nav class="pager" aria-label="Weiter">${prev ? `<a class="btn ghost" href="#${prev.id}">← ${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="btn primary" href="#${next.id}">${esc(next.title)} →</a>` : ''}</nav>`;
   }
 
   function viewForm(m) {
-    return header(m) + m.sections.map((s) => `<section class="card"><h2>${esc(s.title)}</h2><div class="fields">${s.fields.map((f) => fieldHtml(m.id, f)).join('')}</div></section>`).join('') + resultSlot(m) + navFooter(m);
+    return header(m) + m.sections.map((s) => `<section class="card"><h2>${esc(s.title)}</h2><div class="fields">${s.fields.filter(onlyOk).map((f) => fieldHtml(m.id, f)).join('')}</div></section>`).join('') + resultSlot(m) + navFooter(m);
   }
   function viewScale(m) {
     let html = header(m) + '<div class="items">';
@@ -559,16 +632,17 @@
   }
   const STATUS = ['offen', 'angefragt', 'vorhanden', 'nicht verfügbar', 'nicht nötig'];
   function viewChecklist(m) {
-    return header(m) + m.groups.map((g) => `<section class="card"><h2>${esc(g.title)}</h2><ul class="clist">${g.items.map((it) => {
+    return header(m) + m.groups.map((g) => `<section class="card"><h2>${esc(g.title)}</h2><ul class="clist">${g.items.filter(onlyOk).map((it) => {
       const s = val(m.id, it.id) || 'offen';
       return `<li class="st-${s.replace(/\s/g, '-')}"><div class="ctext"><span>${esc(it.text)}</span>${it.help ? `<small>${esc(it.help)}</small>` : ''}</div><select aria-label="Status: ${esc(it.text)}" id="c-${it.id}" data-mod="${m.id}" data-key="${it.id}" data-kind="status">${STATUS.map((o) => `<option ${o === s ? 'selected' : ''}>${o}</option>`).join('')}</select></li>`;
     }).join('')}</ul></section>`).join('') + navFooter(m);
   }
 
   function viewAblauf(m) {
+    const stepText = (st) => (isDraft() && ABLAUF_2026[st.id]) || st.text;
     const steps = ABLAUF.map((s, i) => `<li class="step ${state.ablauf[s.id] ? 'is-done' : ''}">
       <div class="step-n" aria-hidden="true">${i + 1}</div>
-      <div class="step-b"><h3>${esc(s.title)}</h3><p class="who">${esc(s.who)}</p><p>${esc(s.text)}</p>
+      <div class="step-b"><h3>${esc(s.title)}</h3><p class="who">${esc(s.who)}</p><p>${esc(stepText(s))}</p>
       <label class="chk"><input type="checkbox" id="ab-${s.id}" data-ablauf="${s.id}" ${state.ablauf[s.id] ? 'checked' : ''}><span>Erledigt</span></label></div></li>`).join('');
     const rows = state.praxen.map((p, i) => `<tr>
       <td><input type="text" aria-label="Praxis" id="px-${i}-name" data-px="${i}" data-pk="name" value="${esc(p.name)}" placeholder="Praxis / Ambulanz"></td>
@@ -578,6 +652,10 @@
       <td><button class="icon-btn" data-act="px-del" data-i="${i}" aria-label="Zeile löschen">✕</button></td></tr>`).join('');
     return `<header class="mod-head"><p class="eyebrow">Überblick</p><h1>Der Weg zur Diagnose in Deutschland</h1>
       <p class="intro">Die Diagnostik bei Erwachsenen folgt der S3-Leitlinie ADHS. Sie ist eine klinische Diagnose: Kein einzelner Test beweist oder widerlegt ADHS. Entscheidend sind das ausführliche Gespräch, deine Lebensgeschichte, Belege aus der Kindheit, Fremdauskünfte und der Ausschluss anderer Ursachen. Die Kosten trägt bei medizinischer Notwendigkeit die gesetzliche Krankenversicherung.</p></header>
+      ${llSwitch()}
+      ${isDraft() ? `<section class="card ll-new"><h2>Was im Leitlinien-Entwurf 2026 neu ist</h2>
+        <ul class="plain">${NEU_2026.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        <p class="help">Stand: Konsultationsfassung vom 22.05.2026 (AWMF-Reg.-Nr. 028-045 KF). Ein Entwurf ist noch nicht verbindlich; bis zur endgültigen Fassung gilt die bisherige Leitlinie. Die Punkte sind nach veröffentlichten Zusammenfassungen dargestellt, nicht nach dem Wortlaut des Entwurfs.</p></section>` : ''}
       <ol class="steps">${steps}</ol>
       <section class="card"><h2>Was die Diagnose voraussetzt (DSM-5)</h2>
         <dl class="crit">
@@ -586,7 +664,8 @@
           <div><dt>C</dt><dd>Die Merkmale zeigen sich in mindestens zwei Lebensbereichen (z. B. Arbeit und Familie)</dd></div>
           <div><dt>D</dt><dd>Sie beeinträchtigen das soziale, schulische oder berufliche Leben deutlich</dd></div>
           <div><dt>E</dt><dd>Sie lassen sich nicht besser durch eine andere psychische Erkrankung erklären</dd></div>
-        </dl></section>
+        </dl>
+        ${isDraft() ? '<p class="help"><b>ICD-11 (6A05), an der sich der Entwurf 2026 stärker orientiert:</b> anhaltendes Muster (mindestens 6 Monate) von Unaufmerksamkeit und/oder Hyperaktivität-Impulsivität mit Beginn in der Entwicklungsphase, das die Funktionsfähigkeit deutlich beeinträchtigt. Die ICD-11 nennt keine feste Mindestzahl an Symptomen. Erscheinungsbilder: 6A05.0 vorwiegend unaufmerksam, 6A05.1 vorwiegend hyperaktiv-impulsiv, 6A05.2 kombiniert.</p>' : ''}</section>
       <section class="card"><h2>Welche Instrumente dich beim Facharzt erwarten</h2>
         <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Instrument</th><th>Art</th><th>In dieser App vorbereitet durch</th></tr></thead><tbody>
           <tr><td>ASRS v1.1</td><td>Screening, Selbstbeurteilung</td><td>Screening (ASRS-Typ)</td></tr>
@@ -597,6 +676,7 @@
           <tr><td>CAARS</td><td>Ausführliche Selbst- und Fremdbeurteilung</td><td>Symptomcheckliste, Fremdbeurteilungen</td></tr>
           <tr><td>WFIRS-S</td><td>Funktionelle Beeinträchtigung</td><td>Beeinträchtigung im Alltag</td></tr>
           <tr><td>BDI-II, PHQ-9, GAD-7 u. a.</td><td>Depression und Angst</td><td>PHQ-9, GAD-7</td></tr>
+          ${isDraft() ? '<tr><td>WHO-5, Teilhabe-Einschätzung</td><td>Lebensqualität und Teilhabe (Schwerpunkt im Entwurf 2026)</td><td>Wohlbefinden (WHO-5), Teilhabe</td></tr>' : ''}
           <tr><td>TAP, QbTest, d2-R, CPT</td><td>Neuropsychologische Tests (optional, nur in der Praxis)</td><td>Nicht möglich – nur Durchführung vor Ort</td></tr>
         </tbody></table></div>
         <p class="help">Die Originalfragebögen sind urheberrechtlich geschützt und werden von der Praxis ausgegeben. Diese App bildet ihre Inhalte mit eigenen Formulierungen ab, damit du die Fragen vorab durchdenken und Beispiele sammeln kannst.</p></section>
@@ -606,6 +686,28 @@
         <button class="btn" data-act="px-add">+ Praxis hinzufügen</button></section>` + navFooter(m);
   }
 
+  function llSwitch() {
+    const d = isDraft();
+    return `<section class="ll-switch ${d ? 'is-draft' : ''}" aria-label="Leitlinien-Fassung">
+      <div class="ll-text"><p class="eyebrow">Grundlage der App</p>
+        <p class="ll-cur"><b>${esc(LL_NAME[LL()])}</b>${d ? ' <span class="pill pill-draft">Entwurf – nicht final</span>' : ''}</p>
+        <p class="help">${d ? 'Konsultationsfassung vom 22.05.2026: 3 zusätzliche Etappen (Teilhabe, Wohlbefinden, Ernährung &amp; Lebensphase) und eine angepasste Auswertung. Bis zur endgültigen Fassung gilt rechtlich die bisherige Leitlinie.' : 'S3-Leitlinie ADHS (AWMF 028-045), nach der Praxen derzeit diagnostizieren. Du kannst probeweise auf den Entwurf der neuen Leitlinie umschalten.'}</p></div>
+      <div class="mode ll-mode" role="group" aria-label="Leitlinie wählen">
+        <button class="${d ? '' : 'on'}" data-act="leitlinie" data-v="gueltig" aria-pressed="${!d}">Gültige Leitlinie</button>
+        <button class="${d ? 'on' : ''}" data-act="leitlinie" data-v="entwurf2026" aria-pressed="${d}">Entwurf 2026</button>
+      </div></section>`;
+  }
+  function setLeitlinie(v) {
+    if (v !== 'gueltig' && v !== 'entwurf2026') return;
+    if (state.ui.leitlinie === v) return;
+    state.ui.leitlinie = v; save();
+    const id = (location.hash || '').slice(1);
+    if (MOD[id] && !onlyOk(MOD[id])) { location.hash = 'start'; } else { render(); }
+    toast(v === 'entwurf2026'
+      ? '<b>Leitlinien-Entwurf 2026 aktiv.</b> 3 zusätzliche Etappen und angepasste Auswertung. Deine bisherigen Antworten bleiben erhalten.'
+      : '<b>Gültige Leitlinie aktiv.</b> Antworten aus den Entwurfs-Etappen bleiben gespeichert, fließen aber nicht in die Auswertung ein.');
+  }
+
   function crisisBox(onlyIfNeeded) {
     if (onlyIfNeeded && !(Number(val('phq9', 'p9')) > 0)) return '<div id="crisis-slot"></div>';
     return `<div id="crisis-slot"><aside class="crisis" role="note"><strong>Wenn es dir gerade sehr schlecht geht</strong>
@@ -613,17 +715,17 @@
   }
 
   function viewDashboard() {
-    const groups = [...new Set(MODULES.filter((m) => !['dashboard', 'ablauf', 'report'].includes(m.type)).map((m) => m.group))];
+    const groups = [...new Set(mods().filter((m) => !['dashboard', 'ablauf', 'report'].includes(m.type)).map((m) => m.group))];
     const req = requiredMods();
     const reqDone = req.filter(complete).length;
-    const allProg = MODULES.reduce((acc, m) => { const p = progress(m); acc.t += p.total; acc.d += p.done; return acc; }, { t: 0, d: 0 });
+    const allProg = mods().reduce((acc, m) => { const p = progress(m); acc.t += p.total; acc.d += p.done; return acc; }, { t: 0, d: 0 });
     const card = (m) => {
       const p = progress(m); const c = complete(m);
       const st = c ? '<span class="pill pill-ok">Fertig</span>' : p.done ? `<span class="pill pill-wip">${p.done}/${p.total}</span>` : '<span class="pill">Offen</span>';
       return `<a class="mcard ${c ? 'is-done' : ''}" href="#${m.id}"><span class="mt">${esc(m.title)}</span><span class="mm">${m.required ? 'Pflicht' : 'Empfohlen'} · ${restLabel(m, minutesLeft(m))}</span>${st}</a>`;
     };
     const nxt = resumeTarget();
-    const restAll = MODULES.filter((m) => (m.required || m.recommended) && !complete(m)).reduce((t, m) => t + minutesLeft(m), 0);
+    const restAll = mods().filter((m) => (m.required || m.recommended) && !complete(m)).reduce((t, m) => t + minutesLeft(m), 0);
     const restReq = requiredMods().filter((m) => !complete(m)).reduce((t, m) => t + minutesLeft(m), 0);
     const np = progress(nxt);
     const started = allProg.d > 0;
@@ -639,13 +741,14 @@
       <a class="btn primary big" href="#${nxt.id}">${nxt.type === 'report' ? 'Zur Auswertung' : np.done ? 'Weitermachen' : 'Starten'} →</a>
       <p class="help">Du musst nicht alles auf einmal schaffen. Jede Antwort wird sofort gespeichert.</p>
     </section>
+    ${llSwitch()}
     <div class="hero-stats">
       <div class="stat"><span class="sv">${reqDone} / ${req.length}</span><span class="sl">Pflicht-Etappen fertig</span><div class="sbar"><span style="width:${Math.round(reqDone / req.length * 100)}%"></span></div></div>
       <div class="stat"><span class="sv">${restReq ? `ca. ${restReq} Min.` : 'fertig'}</span><span class="sl">bis zur Auswertung</span></div>
       <div class="stat"><span class="sv">${restAll ? `ca. ${restAll} Min.` : 'fertig'}</span><span class="sl">für alles inklusive Empfehlungen</span></div>
     </div>
-    <details class="all-mods" ${started ? '' : ''}><summary>Alle Etappen anzeigen (${MODULES.filter((m) => m.required || m.recommended).length})</summary>
-    ${groups.map((g) => `<section class="mgroup"><h2>${esc(g)}</h2><div class="mgrid">${MODULES.filter((m) => m.group === g && !['dashboard', 'ablauf', 'report'].includes(m.type)).map(card).join('')}</div></section>`).join('')}
+    <details class="all-mods" ${started ? '' : ''}><summary>Alle Etappen anzeigen (${mods().filter((m) => m.required || m.recommended).length})</summary>
+    ${groups.map((g) => `<section class="mgroup"><h2>${esc(g)}</h2><div class="mgrid">${mods().filter((m) => m.group === g && !['dashboard', 'ablauf', 'report'].includes(m.type)).map(card).join('')}</div></section>`).join('')}
     <p><a href="#ablauf">Wie läuft die Diagnostik in Deutschland ab?</a></p></details>
     <section class="card two">
       <div><h2>So funktioniert’s</h2><ul class="plain">
@@ -671,6 +774,7 @@
     const rec = ready ? recommend(r) : null;
     let html = `<header class="mod-head"><p class="eyebrow">Ergebnis</p><h1>Auswertung &amp; Bericht</h1>
       <p class="intro">Oben steht die unverbindliche Gesamteinschätzung, danach die Tendenz jedes einzelnen Fragebogens. Darunter folgt der Bericht für deine Ärztin oder deinen Arzt mit allen Ergebnissen, deinen Beispielen und deiner Lebensgeschichte.</p></header>`;
+    html += llSwitch();
     if (!ready) {
       html += `<section class="card gate"><h2>Noch ${missing.length} Pflichtmodul${missing.length > 1 ? 'e' : ''} offen</h2>
         <p>Die Einschätzung erscheint, sobald alle Pflichtmodule vollständig beantwortet sind. Erst dann sind die Ergebnisse untereinander vergleichbar.</p>
@@ -680,7 +784,8 @@
       html += `<section class="verdict lvl-${rec.level}" aria-live="polite">
         <div class="v-scale" role="img" aria-label="Einschätzung: ${esc(L.h)}"><span class="${rec.level === 'gering' ? 'on' : ''}">gering</span><span class="${rec.level === 'mittel' ? 'on' : ''}">teilweise</span><span class="${rec.level === 'hoch' ? 'on' : ''}">deutlich</span></div>
         <p class="eyebrow">Unverbindliche Einschätzung</p><h2>${esc(L.h)}</h2><p>${esc(L.d)}</p>
-        ${rec.pres ? `<p><b>Muster deiner Angaben:</b> ${esc(rec.pres)}.</p>` : ''}
+        ${rec.pres ? `<p><b>Muster deiner Angaben:</b> ${esc(rec.pres)}.${rec.icd11 ? ` Nach ICD-11 entspräche das ${esc(rec.icd11)}.` : ''}</p>` : ''}
+        ${rec.draft ? '<p class="help">Ausgewertet nach dem Leitlinien-Entwurf 2026: Teilhabe zählt zur Beeinträchtigung (Kriterium D), bei untypischem Beschwerdebild wird eine Abklärung empfohlen.</p>' : ''}
         <details open><summary>Wie diese Einschätzung zustande kommt (${rec.score.toLocaleString('de-DE')} von ${rec.max.toLocaleString('de-DE')} Punkten)</summary>
           <ul class="pts">${rec.points.map((p) => `<li><span class="pp ${p.p > 0 ? 'plus' : p.p < 0 ? 'minus' : ''}">${p.p > 0 ? '+' : ''}${p.p.toLocaleString('de-DE')}</span>${esc(p.label)}</li>`).join('')}</ul>
           <p class="help">Die Stufe „deutlich“ setzt voraus, dass Kriterium A, Hinweise aus der Kindheit sowie die Kriterien C und D gleichzeitig erfüllt sind. Die Punkte dienen nur der Transparenz.</p></details>
@@ -709,7 +814,7 @@
     const row = (k, v) => `<tr><th scope="row">${esc(k)}</th><td>${v}</td></tr>`;
     const st = (done) => (done ? '' : ' <span class="muted">(unvollständig)</span>');
     const tg = (id) => { const e = evalModule(id, r); return e.done ? `<span class="rtag lvl-${e.level} k-${e.kind}">${esc(e.tag)}</span>` : '<span class="muted">–</span>'; };
-    let h = `<header class="rep-head"><h2>Vorbereitungsbericht ADHS-Diagnostik (Erwachsene)</h2><p class="muted">Selbstauskunft, erstellt am ${new Date().toLocaleDateString('de-DE')}</p></header>`;
+    let h = `<header class="rep-head"><h2>Vorbereitungsbericht ADHS-Diagnostik (Erwachsene)</h2><p class="muted">Selbstauskunft, erstellt am ${new Date().toLocaleDateString('de-DE')} · Grundlage: ${isDraft() ? 'Leitlinien-Entwurf 2026 (Konsultationsfassung S3-Leitlinie ADHS, AWMF 028-045 KF, Stand 22.05.2026 – nicht final)' : 'S3-Leitlinie ADHS (AWMF 028-045), gültige Fassung'}</p></header>`;
     h += `<h3>1. Person und Anliegen</h3><div class="tbl-wrap"><table class="tbl kv"><tbody>
       ${row('Name', t(p.name))}${row('Geburtsjahr', t(p.geburt))}${row('Geschlecht', t(p.geschlecht))}${row('Versicherung', t(p.versicherung))}${row('Tätigkeit', t(p.taetigkeit))}${row('Hausarztpraxis', t(p.hausarzt))}
       ${row('Anlass', t(p.anlass))}${row('Auslöser des Verdachts', t(p.ausloeser))}${row('Hauptbeschwerden', t(p.beschwerden))}${row('Beschwerden seit', t(p.seit))}${row('Leidensdruck (0–10)', t(p.leidensdruck))}${row('Ziele', t(p.ziele))}
@@ -726,6 +831,9 @@
       <tr><td>Fremdbeurteilung Kindheit${r.fremdK.done ? ` (${esc(val('fremd-kindheit', 'relation'))})` : ''}</td><td>${r.fremdK.done ? `Unaufmerksamkeit ${r.fremdK.ia}/9 · Hyperaktivität/Impulsivität ${r.fremdK.hi}/9` : '<span class="muted">nicht vorliegend</span>'}</td><td>≥ 6 in einem Bereich</td><td>${tg('fremd-kindheit')}</td></tr>
       <tr><td>PHQ-9 (Depression)${st(r.phq.done)}</td><td>${r.phq.sum}/27 – ${r.phq.label}${r.phq.item9 > 0 ? ' · <b>Frage 9 positiv</b>' : ''}</td><td>5 / 10 / 15 / 20 = leicht / mittelgradig / mittelschwer / schwer</td><td>${tg('phq9')}</td></tr>
       <tr><td>GAD-7 (Angst)${st(r.gad.done)}</td><td>${r.gad.sum}/21 – ${r.gad.label}</td><td>5 / 10 / 15 = leicht / mittelgradig / schwer</td><td>${tg('gad7')}</td></tr>
+      ${isDraft() ? `<tr><td>Teilhabe (Entwurf 2026)${st(r.teil.done)}</td><td>${r.teil.impaired} von 4 Lebensbereichen deutlich eingeschränkt${r.teil.impaired ? ': ' + Object.entries(r.teil.doms).filter(([, v]) => v >= 2).map(([dd]) => esc(dd)).join(', ') : ''}</td><td>≥ 2 Bereiche: relevante Einschränkung der Teilhabe</td><td>${tg('teilhabe')}</td></tr>
+      <tr><td>WHO-5 Wohlbefinden (Entwurf 2026)${st(r.who5.done)}</td><td>${r.who5.index}/100 (Rohwert ${r.who5.raw}/25)</td><td>≤ 50 vermindert, ≤ 28 deutlich vermindert</td><td>${tg('wohlbefinden')}</td></tr>
+      <tr><td>Dimensionale Ausprägung heute</td><td>${r.dim} % der möglichen Symptomstärke</td><td>Ergänzend zur Symptomzählung (Entwurf 2026)</td><td><span class="muted">–</span></td></tr>` : ''}
       <tr><td>AUDIT-C (Alkohol)</td><td>${r.audit.sum}/12</td><td>Auffällig ab ${r.audit.cut} (S3-Leitlinie Alkohol: Frauen ≥ 4, Männer ≥ 5)</td><td>${r.audit.pos ? '<b>auffällig</b>' : 'unauffällig'}</td></tr>
     </tbody></table></div>`;
 
@@ -747,6 +855,11 @@
     const dm = MOD.differenzial;
     const yesList = dm.sections.flatMap((s) => s.fields.filter((f) => f.type === 'yn' && d[f.id] && d[f.id] !== 'nein').map((f) => `${f.label} – <b>${esc(d[f.id])}</b>`));
     if (yesList.length) h += `<details class="rep-det"><summary>Alle Antworten „Ja“ oder „Unsicher“ (${yesList.length})</summary><ul class="plain">${yesList.map((x) => `<li>${x}</li>`).join('')}</ul></details>`;
+    if (isDraft()) {
+      const sw = state.answers.stoffwechsel || {};
+      const swList = MOD.stoffwechsel.sections.flatMap((sec) => sec.fields.filter((f) => filled(sw[f.id]) && !['nein', 'Nein', 'Nicht zutreffend'].includes(sw[f.id])).map((f) => `${f.label} – <b>${esc(sw[f.id])}</b>`));
+      if (swList.length) h += `<details class="rep-det"><summary>Ernährung, Körper &amp; Lebensphase (Entwurf 2026): auffällige Antworten (${swList.length})</summary><ul class="plain">${swList.map((x) => `<li>${x}</li>`).join('')}</ul></details>`;
+    }
     h += `<p class="small">Substanzen: Cannabis ${t(d.can)} · andere Drogen ${t(d.drog)} · Nikotin ${t(d.nik)} · Kaffee/Energydrinks pro Tag ${t(d.koff)}</p>`;
 
     // Anamnese
@@ -759,11 +872,11 @@
 
     // Fragen
     const q = state.answers.arztfragen || {};
-    const qs = [...(q.q_diag || []), ...(q.q_beh || []), ...(q.q_folge || [])];
+    const qs = [...(q.q_diag || []), ...(isDraft() ? (q.q_2026 || []) : []), ...(q.q_beh || []), ...(q.q_folge || [])];
     h += `<h3>8. Fragen für den Termin</h3>${qs.length || filled(q.q_eigen) ? `<ul class="plain">${qs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>${filled(q.q_eigen) ? `<p>${esc(q.q_eigen)}</p>` : ''}` : '<p class="muted">Keine Fragen ausgewählt.</p>'}`;
-    if (rec) h += `<h3>9. Unverbindliche Einschätzung aus der Selbstauskunft</h3><p>${esc(LEVEL_TEXT[rec.level].h)}${rec.pres ? ` – ${esc(rec.pres)}` : ''}.</p>`;
+    if (rec) h += `<h3>9. Unverbindliche Einschätzung aus der Selbstauskunft</h3><p>${esc(LEVEL_TEXT[rec.level].h)}${rec.pres ? ` – ${esc(rec.pres)}` : ''}.</p>${rec.icd11 ? `<p class="small">Erscheinungsbild nach ICD-11: ${esc(rec.icd11)}. Die Kodierung legt allein die Ärztin oder der Arzt fest; abgerechnet wird in Deutschland bislang nach ICD-10-GM.</p>` : ''}`;
     h += `<p class="disclaimer">Selbstauskunft zur Vorbereitung. Die Fragebögen dieser App sind eigene Formulierungen in Anlehnung an DSM-5 und etablierte Instrumente (ASRS, WURS-K, DIVA-5, WRI, WFIRS) und ersetzen diese nicht. PHQ-9, GAD-7 und AUDIT-C entsprechen den frei verwendbaren Originalen.</p>`;
-    h += `<h3>Quellen</h3><ul class="plain src">${SOURCES.map((s) => `<li>${esc(s.t)}: <a href="${s.u}" target="_blank" rel="noopener">${esc(s.u)}</a></li>`).join('')}</ul>`;
+    h += `<h3>Quellen</h3><ul class="plain src">${(isDraft() ? SOURCES_2026.concat(SOURCES) : SOURCES).map((s) => `<li>${esc(s.t)}: <a href="${s.u}" target="_blank" rel="noopener">${esc(s.u)}</a></li>`).join('')}</ul>`;
     h += `<p class="rep-credit">Erstellt mit „Kopf sortiert. Dein ADHS-Lotse“ · made by ${BRAND}</p>`;
     return h;
   }
@@ -781,8 +894,8 @@
 
   /* ---------- Navigation ---------- */
   function navHtml(current) {
-    const groups = [...new Set(MODULES.map((m) => m.group))];
-    return groups.map((g) => `<div class="ngroup"><p class="nlabel">${esc(g)}</p>${MODULES.filter((m) => m.group === g).map((m) => {
+    const groups = [...new Set(mods().map((m) => m.group))];
+    return groups.map((g) => `<div class="ngroup"><p class="nlabel">${esc(g)}</p>${mods().filter((m) => m.group === g).map((m) => {
       const p = progress(m); const c = complete(m);
       const badge = m.type === 'report' ? (allRequiredDone() ? '<span class="dot ok" aria-label="bereit"></span>' : '') : p.total ? `<span class="nb ${c ? 'ok' : p.done ? 'wip' : ''}" data-nb="${m.id}">${c ? '✓' : p.done + '/' + p.total}</span>` : '';
       return `<a href="#${m.id}" class="nlink ${m.id === current ? 'active' : ''}" ${m.id === current ? 'aria-current="page"' : ''}><span>${esc(m.title)}</span>${badge}</a>`;
@@ -792,7 +905,7 @@
   function footerHtml() {
     return `<footer class="site-foot"><span class="foot-app">Kopf sortiert.</span><span class="foot-sep" aria-hidden="true">·</span><span>Dein ADHS-Lotse</span><span class="foot-sep" aria-hidden="true">·</span><span class="foot-brand">made by <b>${BRAND}</b></span></footer>`;
   }
-  function current() { const h = (location.hash || '').slice(1); return MOD[h] ? h : 'start'; }
+  function current() { const h = (location.hash || '').slice(1); return MOD[h] && onlyOk(MOD[h]) ? h : 'start'; }
   function render() {
     const id = current(); const m = MOD[id];
     $('#nav').innerHTML = navHtml(id);
@@ -810,6 +923,7 @@
     const r = document.documentElement;
     r.dataset.text = state.ui.text;
     document.body.classList.toggle('calm', !!state.ui.calm);
+    const llp = $('#ll-pill'); if (llp) llp.hidden = !isDraft();
     const p = $('#settings'); if (!p) return;
     p.querySelectorAll('[data-ui]').forEach((el) => {
       const k = el.dataset.ui;
@@ -819,7 +933,7 @@
   }
   function toast(html, ms = 6000) {
     const t = $('#toast'); if (!t) return;
-    t.innerHTML = `<div class="toast-in">${html}<button class="icon-btn" data-act="toast-x" aria-label="Hinweis schließen">✕</button></div>`;
+    t.innerHTML = `<div class="toast-in"><span>${html}</span><button class="icon-btn" data-act="toast-x" aria-label="Hinweis schließen">✕</button></div>`;
     t.hidden = false;
     clearTimeout(toast.tm); if (ms) toast.tm = setTimeout(() => { t.hidden = true; }, ms);
   }
@@ -858,7 +972,9 @@
     const el = e.target;
     if (el.dataset.ui) {
       if (e.type !== 'change') return;
-      const k = el.dataset.ui; state.ui[k] = el.type === 'checkbox' ? el.checked : el.value; save();
+      const k = el.dataset.ui;
+      if (k === 'leitlinie') { setLeitlinie(el.value); applyUi(); return; }
+      state.ui[k] = el.type === 'checkbox' ? el.checked : el.value; save();
       if (k === 'speak') render(); else applyUi();
       return;
     }
@@ -1048,6 +1164,7 @@
     if (act === 'toast-x') $('#toast').hidden = true;
     if (act === 'settings') { const p = $('#settings'); if (!p.hidden && !b.dataset.tab) closeSettings(); else openSettings(b.dataset.tab); }
     if (act === 'settings-close') closeSettings();
+    if (act === 'leitlinie') setLeitlinie(b.dataset.v);
     if (act === 'tab') showTab(b.dataset.tab, true);
     if (act === 'resume') { const t = resumeTarget(); location.hash = t.id; }
   }
@@ -1110,7 +1227,7 @@
   function resumeTarget() {
     const last = state.last && MOD[state.last];
     if (last && !complete(last)) return last;
-    return requiredMods().find((x) => !complete(x)) || MODULES.find((x) => x.recommended && !complete(x)) || MOD.auswertung;
+    return requiredMods().find((x) => !complete(x)) || mods().find((x) => x.recommended && !complete(x)) || MOD.auswertung;
   }
   function onKey(e) {
     const f = $('#focus'); if (!f || e.altKey || e.ctrlKey || e.metaKey) return;

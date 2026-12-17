@@ -16,6 +16,7 @@
 <div class="topbar">
   <button class="menu-btn" data-act="menu" aria-label="Menü" aria-expanded="false" aria-controls="nav">☰</button>
   <a class="brand" href="#start" aria-label="Kopf sortiert. – zur Übersicht"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Kopf sortiert<b>.</b></span></a>
+  <span id="ll-pill" class="ll-pill" hidden title="Die App nutzt den Entwurf der neuen S3-Leitlinie (Konsultationsfassung 2026)">Entwurf 2026</span>
   <span id="mobile-title" class="mobile-title"></span>
   <div class="top-prog" title="Fortschritt der Pflichtmodule"><div class="tp-bar"><span id="top-prog"></span></div><span id="top-prog-txt" class="tp-txt"></span></div>
   <button class="btn small ghost set-btn" data-act="settings" aria-expanded="false" aria-controls="settings" aria-label="Einstellungen: Ansicht und Speichern"><span class="gear" aria-hidden="true">⚙</span><span class="set-lbl">Einstellungen</span></button>
@@ -27,6 +28,12 @@
     <button role="tab" id="tab-speichern" aria-controls="pane-speichern" aria-selected="false" data-act="tab" data-tab="speichern" tabindex="-1">Speichern</button>
   </div>
   <div class="pane" id="pane-ansicht" role="tabpanel" aria-labelledby="tab-ansicht">
+    <fieldset><legend>Leitlinie</legend>
+      <div class="seg">
+        <label><input type="radio" name="ui-ll" id="ui-ll-g" data-ui="leitlinie" value="gueltig"><span>Gültige Leitlinie</span></label>
+        <label><input type="radio" name="ui-ll" id="ui-ll-e" data-ui="leitlinie" value="entwurf2026"><span>Entwurf 2026</span></label>
+      </div>
+      <p class="help">Der Entwurf (Konsultationsfassung vom 22.05.2026) ergänzt Teilhabe, Wohlbefinden, Ernährung und Lebensphase und passt die Auswertung an. Er ist noch nicht verbindlich.</p></fieldset>
     <fieldset><legend>Textgröße</legend>
       <div class="seg">
         <label><input type="radio" name="ui-text" id="ui-text-n" data-ui="text" value="normal"><span>Normal</span></label>

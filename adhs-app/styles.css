@@ -520,3 +520,16 @@ body.calm *, body.calm *::before { animation: none !important; transition: none 
 .bk-ready p { margin: 0; }
 .bk-ready b { color: var(--ok); }
 .btn[disabled] { opacity: .6; cursor: progress; }
+
+/* Leitlinien-Umschaltung (gültige Leitlinie / Entwurf 2026) */
+.ll-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px 18px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); }
+.ll-switch.is-draft { border-color: var(--warn); background: color-mix(in srgb, var(--warn-soft) 45%, var(--surface)); }
+.ll-text { display: grid; gap: 4px; min-width: 0; flex: 1 1 280px; }
+.ll-text p { margin: 0; }
+.ll-cur { font-size: 1.02rem; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ll-mode { flex: 0 0 auto; }
+.pill-draft { background: var(--warn-soft); color: var(--warn); font-weight: 700; }
+.ll-pill { flex: none; font-size: .75rem; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); white-space: nowrap; }
+.ll-pill[hidden] { display: none; }
+.ll-new { border-left: 5px solid var(--warn); }
+@media print { .ll-switch { display: none !important; } }

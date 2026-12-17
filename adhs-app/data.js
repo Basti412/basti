@@ -21,6 +21,9 @@ const SCALES = {
   phq4: [
     { v: 0, l: 'Überhaupt nicht' }, { v: 1, l: 'An einzelnen Tagen' }, { v: 2, l: 'An mehr als der Hälfte der Tage' }, { v: 3, l: 'Beinahe jeden Tag' }
   ],
+  who5: [
+    { v: 0, l: 'Zu keinem Zeitpunkt' }, { v: 1, l: 'Ab und zu' }, { v: 2, l: 'Etwas weniger als die Hälfte der Zeit' }, { v: 3, l: 'Etwas mehr als die Hälfte der Zeit' }, { v: 4, l: 'Meistens' }, { v: 5, l: 'Die ganze Zeit' }
+  ],
   yn: [
     { v: 'ja', l: 'Ja' }, { v: 'nein', l: 'Nein' }, { v: 'unsicher', l: 'Unsicher' }
   ]
@@ -171,6 +174,29 @@ const GAD7_ITEMS = [
   'Gefühl der Angst, so als würde etwas Schlimmes passieren'
 ].map((t, i) => ({ id: 'g' + (i + 1), text: t }));
 
+/* ---------- Nur im Leitlinien-Entwurf 2026 ---------- */
+/* Teilhabe: eigene Items, orientiert an den Lebensbereichen der ICF */
+const TEILHABE_ITEMS = [
+  { id: 't1', dom: 'Arbeit & Bildung', text: 'eine Arbeit, Ausbildung oder ein Studium so auszuüben, wie ich es möchte (Stelle halten, Abschluss, Weiterentwicklung).' },
+  { id: 't2', dom: 'Arbeit & Bildung', text: 'meine beruflichen oder schulischen Ziele zu erreichen.' },
+  { id: 't3', dom: 'Selbstständigkeit', text: 'meinen Alltag selbstständig zu bewältigen (Haushalt, Termine, Behörden).' },
+  { id: 't4', dom: 'Selbstständigkeit', text: 'mit Geld selbstständig und verlässlich umzugehen.' },
+  { id: 't5', dom: 'Beziehungen', text: 'eine Partnerschaft oder das Familienleben so zu führen, wie ich es möchte.' },
+  { id: 't6', dom: 'Beziehungen', text: 'Freundschaften und soziale Kontakte zu pflegen.' },
+  { id: 't7', dom: 'Freizeit & Gesundheit', text: 'Freizeit, Hobbys und Erholung zu genießen.' },
+  { id: 't8', dom: 'Freizeit & Gesundheit', text: 'für meine Gesundheit zu sorgen (Schlaf, Bewegung, Ernährung, Arztbesuche).' },
+  { id: 't9', dom: 'Freizeit & Gesundheit', text: 'sicher am Straßenverkehr teilzunehmen.' }
+].map((it) => Object.assign(it, { text: 'Meine Schwierigkeiten hindern mich daran, ' + it.text }));
+
+/* WHO-5-Wohlbefindens-Index (WHO, frei verwendbar) */
+const WHO5_ITEMS = [
+  'war ich froh und guter Laune.',
+  'habe ich mich ruhig und entspannt gefühlt.',
+  'habe ich mich energisch und aktiv gefühlt.',
+  'habe ich mich beim Aufwachen frisch und ausgeruht gefühlt.',
+  'war mein Alltag voller Dinge, die mich interessieren.'
+].map((t, i) => ({ id: 'h' + (i + 1), text: 'In den letzten zwei Wochen ' + t }));
+
 /* ---------- Module ---------- */
 const MODULES = [
   { id: 'start', group: 'Überblick', title: 'Übersicht', type: 'dashboard' },
@@ -234,6 +260,14 @@ const MODULES = [
     intro: 'Eine Diagnose setzt voraus, dass die Merkmale das Leben spürbar beeinträchtigen (DSM-5-Kriterium D). Bewerte die letzten 6 Monate. Wähle „Betrifft mich nicht“, wenn der Bereich für dich nicht relevant ist (z. B. kein Führerschein).'
   },
 
+  { id: 'teilhabe', only: 'entwurf2026', group: 'Selbstbeurteilung', title: 'Teilhabe', type: 'scale', required: true, scale: 'sev4', items: TEILHABE_ITEMS, grouped: 'dom',
+    instrument: 'Eigene Items zu den Lebensbereichen der ICF (Internationale Klassifikation der Funktionsfähigkeit)',
+    intro: 'Der Leitlinien-Entwurf 2026 rückt in den Mittelpunkt, wie stark Beschwerden die Teilhabe am Leben einschränken – nicht nur, wie viele Symptome vorliegen. Bewerte die letzten 6 Monate.'
+  },
+  { id: 'wohlbefinden', only: 'entwurf2026', group: 'Selbstbeurteilung', title: 'Wohlbefinden (WHO-5)', type: 'scale', required: true, scale: 'who5', items: WHO5_ITEMS,
+    instrument: 'WHO-5-Wohlbefindens-Index der Weltgesundheitsorganisation, frei verwendbar',
+    intro: 'Fünf kurze Fragen zur Lebensqualität in den letzten zwei Wochen. Der Leitlinien-Entwurf 2026 betont Lebensqualität als Teil der Diagnostik. Ein niedriger Wert kann auch auf eine Depression hinweisen.'
+  },
   { id: 'fremd-aktuell', group: 'Fremdbeurteilung', title: 'Fremdbeurteilung heute', type: 'fremd', which: 'adult', scale: 'sev4', recommended: true,
     instrument: 'DSM-5-Kriterium A aus Sicht einer nahestehenden Person (wie ADHS-FB / CAARS-Fremdbeurteilung)',
     intro: 'Bitte deine Partnerin, deinen Partner oder eine gute Freundin/einen guten Freund, diesen Bogen auszufüllen – am besten ohne deine eigenen Antworten zu kennen. Die Person kann direkt auf diesem Gerät antworten oder die Antworten eines Papierbogens werden hier übertragen.'
@@ -305,6 +339,34 @@ const MODULES = [
         { id: 'stim', label: 'Nimmst du verschreibungspflichtige Medikamente (z. B. Stimulanzien) ohne eigene Verordnung?', type: 'yn', req: true },
         { id: 'nik', label: 'Rauchst oder dampfst du?', type: 'select', req: true, options: ['Nein', 'Früher', 'Gelegentlich', 'Täglich'] },
         { id: 'koff', label: 'Tassen Kaffee / Energydrinks pro Tag', type: 'number', req: true, min: 0, max: 30 }
+      ]}
+    ]
+  },
+
+  { id: 'stoffwechsel', only: 'entwurf2026', group: 'Abgrenzung', title: 'Ernährung, Körper & Lebensphase', type: 'form', required: true,
+    intro: 'Der Leitlinien-Entwurf 2026 sieht vor, Essverhalten, Stoffwechselerkrankungen, Lebensphasen (z. B. Wechseljahre, höheres Alter) und Angehörige systematischer einzubeziehen. Ein „Ja“ ist kein Befund, sondern ein Gesprächspunkt.',
+    sections: [
+      { title: 'Essverhalten', fields: [
+        { id: 'es1', label: 'Vergisst du Mahlzeiten oder lässt sie aus, weil du in etwas vertieft bist?', type: 'yn', req: true },
+        { id: 'es2', label: 'Hast du Essanfälle, bei denen du die Kontrolle über die Menge verlierst?', type: 'yn', req: true },
+        { id: 'es3', label: 'Isst du oft impulsiv, z. B. zur Beruhigung, gegen Langeweile oder um dich zu „pushen“?', type: 'yn', req: true },
+        { id: 'es4', label: 'Sind deine Mahlzeiten sehr unregelmäßig (Zeiten, Mengen)?', type: 'yn', req: true },
+        { id: 'es5', label: 'Wurde bei dir eine Essstörung festgestellt?', type: 'select', req: true, options: ['Nein', 'Ja, früher', 'Ja, aktuell', 'Vermutet, nicht abgeklärt'] }
+      ]},
+      { title: 'Stoffwechsel & Körper', fields: [
+        { id: 'me1', label: 'Hast du deutliches Übergewicht oder hat sich dein Gewicht stark verändert?', type: 'yn', req: true },
+        { id: 'me2', label: 'Ist ein Diabetes oder Prädiabetes (erhöhter Blutzucker) bekannt?', type: 'yn', req: true },
+        { id: 'me3', label: 'Sind erhöhte Blutfette (z. B. Cholesterin) bekannt?', type: 'yn', req: true },
+        { id: 'me4', label: 'Wann wurden zuletzt Blutwerte bestimmt?', type: 'select', req: true, options: ['Im letzten Jahr', 'Vor 1 bis 3 Jahren', 'Vor mehr als 3 Jahren', 'Weiß nicht / nie'] }
+      ]},
+      { title: 'Lebensphase', fields: [
+        { id: 'lp1', label: 'Haben sich Konzentration oder Gedächtnis in den letzten Jahren neu und deutlich verschlechtert, obwohl es früher besser war?', type: 'yn', req: true, help: 'Neu auftretende Beschwerden – besonders im höheren Alter – müssen anders abgeklärt werden als lebenslange.' },
+        { id: 'lp2', label: 'Befindest du dich in den Wechseljahren bzw. der Perimenopause?', type: 'select', req: true, options: ['Nein', 'Ja', 'Unsicher', 'Nicht zutreffend'] },
+        { id: 'lp3', label: 'Haben sich deine Beschwerden in dieser Phase verändert?', type: 'select', options: ['Nicht zutreffend', 'Nein', 'Ja, deutlich stärker', 'Ja, etwas stärker', 'Ja, schwächer'] }
+      ]},
+      { title: 'Angehörige', fields: [
+        { id: 'an1', label: 'Sind Angehörige durch deine Schwierigkeiten belastet und bräuchten selbst Information oder Unterstützung?', type: 'yn', req: true },
+        { id: 'an2', label: 'Möchtest du eine Bezugsperson in Diagnostik oder Behandlung einbeziehen?', type: 'yn', req: true }
       ]}
     ]
   },
@@ -385,7 +447,8 @@ const MODULES = [
         { id: 'vorbef', text: 'Arztbriefe, Klinik- und Reha-Berichte, frühere Diagnosen' },
         { id: 'labor', text: 'Laborwerte von der Hausarztpraxis: Schilddrüse (TSH), Blutbild, Ferritin, Leber- und Nierenwerte, ggf. Vitamin B12 und D', help: 'Dient dem Ausschluss körperlicher Ursachen.' },
         { id: 'ekg', text: 'Blutdruck, Puls, ggf. EKG', help: 'Vor einer medikamentösen Behandlung mit Stimulanzien erforderlich.' },
-        { id: 'tests', text: 'Frühere Testergebnisse (Intelligenztest, LRS-Diagnostik, neuropsychologische Tests)' }
+        { id: 'tests', text: 'Frühere Testergebnisse (Intelligenztest, LRS-Diagnostik, neuropsychologische Tests)' },
+        { id: 'stoff', only: 'entwurf2026', text: 'Gewicht und ggf. Stoffwechselwerte (Blutzucker/HbA1c, Blutfette)', help: 'Der Leitlinien-Entwurf 2026 betont Ernährung und Stoffwechsel.' }
       ]},
       { title: 'Beruf und Alltag', items: [
         { id: 'arbzeug', text: 'Arbeits- und Ausbildungszeugnisse, ggf. Abmahnungen' },
@@ -406,6 +469,13 @@ const MODULES = [
           'Wie unterscheiden Sie ADHS von Depression, Angst, Trauma oder Autismus?',
           'Werden neuropsychologische Tests (z. B. Aufmerksamkeitstests am Computer) gemacht?',
           'Bekomme ich einen schriftlichen Befund bzw. Arztbrief?'
+        ]},
+        { id: 'q_2026', only: 'entwurf2026', label: 'Fragen zum Leitlinien-Entwurf 2026', type: 'checks', options: [
+          'Richten Sie sich schon nach der neuen Leitlinie (Konsultationsfassung 2026)?',
+          'Wie berücksichtigen Sie Teilhabe und Lebensqualität in der Diagnostik?',
+          'Ist ein Teil der Diagnostik per Video möglich?',
+          'Werden Ernährung und Stoffwechsel mit abgeklärt?',
+          'Können meine Angehörigen einbezogen werden oder Unterstützung bekommen?'
         ]}
       ]},
       { title: 'Zur Behandlung', fields: [
@@ -446,6 +516,30 @@ const ABLAUF = [
   { id: 'st7', title: 'Behandlung (multimodal)', who: 'Fachärztin/Facharzt, Psychotherapie', text: 'Psychoedukation, auf Wunsch Medikation (Stimulanzien wie Methylphenidat oder Lisdexamfetamin, Nicht-Stimulanzien wie Atomoxetin), ADHS-spezifische Psychotherapie, Coaching und Selbsthilfe. Stimulanzien werden auf Betäubungsmittelrezept verordnet; vorher werden Herz und Kreislauf geprüft.' }
 ];
 
+/* Abweichungen im Leitlinien-Entwurf 2026 (Konsultationsfassung, Stand 22.05.2026).
+   Inhalte nach Sekundärquellen zusammengefasst – siehe SOURCES_2026. */
+const ABLAUF_2026 = {
+  st2: 'Beschwerden schildern, Überweisung zur Psychiatrie mitnehmen (für die Terminservicestelle mit Vermittlungscode). Körperliche Ursachen abklären: Blutbild, Schilddrüse (TSH), Ferritin, Blutdruck, Puls, ggf. EKG. Neu im Entwurf betont: Gewicht, Ernährung und Stoffwechsel (z. B. Blutzucker, Blutfette).',
+  st3: 'Der Entwurf legt genauer fest, wer ADHS diagnostizieren darf; die endgültige Regelung steht mit der finalen Fassung fest. Weiterhin zuständig sind vor allem Fachärztinnen und Fachärzte für Psychiatrie und Psychotherapie sowie ADHS-Spezialambulanzen. Strukturierte, qualitätsgesicherte Interviews per Video sollen anerkannt werden. Termine vermittelt die Terminservicestelle (116117).',
+  st5: 'Strukturiertes Interview, validierte deutschsprachige Fragebögen (im Entwurf nach Alter und beurteilender Person gelistet), Fremdanamnese und Abgrenzung anderer Erkrankungen. Neu im Fokus: Funktionsniveau, Lebensqualität und Teilhabe statt reiner Symptomzählung; ADHS wird dimensional verstanden. Systematischer einbezogen werden Ernährung und Stoffwechsel, Substanzkonsum (eigenes Kapitel), Lebensphasen wie Wechseljahre und höheres Alter sowie Angehörige.',
+  st6: 'Mitteilung des Ergebnisses und schriftlicher Befund. Der Entwurf orientiert sich stärker an der ICD-11 (6A05). Abgerechnet wird in Deutschland bislang weiter nach ICD-10-GM (z. B. F90.0, F98.8).'
+};
+const NEU_2026 = [
+  'Diagnostik wird auch bei untypischem Beschwerdebild empfohlen (erweiterte Indikation), etwa bei Lern-, Leistungs- oder Verhaltensproblemen und bei Erwachsenen mit atypischer Symptomatik.',
+  'Mehr Gewicht auf Funktionsniveau, Lebensqualität und Teilhabe; ADHS wird als dimensionale Ausprägung verstanden.',
+  'Stärkere Orientierung an der ICD-11; strukturierte, qualitätsgesicherte Video-Diagnostik wird anerkannt.',
+  'Genauere Festlegung, wer ADHS diagnostizieren darf.',
+  'Systematischer Blick auf Ernährung und Stoffwechsel, Substanzkonsum, höheres Lebensalter, geschlechtsspezifische und hormonelle Einflüsse (z. B. Perimenopause) und Angehörige.',
+  'Jede Empfehlung ist als bestätigt, modifiziert oder neu gekennzeichnet; Grundlage sind u. a. Daten des Projekts INTEGRATE-ADHD.'
+];
+const SOURCES_2026 = [
+  { t: 'AWMF: Konsultationsfassung ADHS im Kindes-, Jugend- und Erwachsenenalter, Reg.-Nr. 028-045 KF (22.05.2026)', u: 'https://www.awmf.org/aktuelles/awmf-aktuell/konsultationsfassung-aufmerksamkeitsdefizit-/-hyperaktivitaetsstoerung-adhs-im-kindes-jugend-und-erwachsenenalter' },
+  { t: 'ADHS & Autismus Beratungsnetzwerk: ADHS S3-Leitlinie 2026 – Diagnostik als größte Neuerung', u: 'https://www.adhs-autismus-adressen.de/blog/news/933-adhs-s3-leitlinie-2-0-2026-warum-die-diagnostik-die-groesste-neuerung-ist-und-wo/' },
+  { t: 'FETeV-Newsletter 2026-21 (Konsultationsfassung S3-Leitlinie ADHS)', u: 'https://fet-ev.eu/mailing/fetev-newsletter-2026-21/' },
+  { t: 'AU-ADHS-Ambulanz: Neue S3-Leitlinie ADHS', u: 'https://au-adhs-ambulanz.de/neue-s3-leitlinie-adhs/' },
+  { t: 'WHO-5-Wohlbefindens-Index (Psychiatric Research Unit, Region Hovedstaden)', u: 'https://www.psykiatri-regionh.dk/who-5/' }
+];
+
 const SOURCES = [
   { t: 'S3-Leitlinie ADHS bei Kindern, Jugendlichen und Erwachsenen (AWMF-Register-Nr. 028-045)', u: 'https://register.awmf.org/de/leitlinien/detail/028-045' },
   { t: 'ASRS v1.1 – Adult ADHD Self-Report Scale (WHO / Harvard Medical School)', u: 'https://www.hcp.med.harvard.edu/ncs/asrs.php' },
@@ -477,4 +571,4 @@ const DSM_SHORT = {
   a2i: ['unterbricht andere, mischt sich ein', 'störte oder unterbrach andere']
 };
 
-const MODULE_MINUTES = { person: 5, asrs: 4, 'dsm-aktuell': 15, 'dsm-kindheit': 15, 'kindheit-skala': 6, emotion: 5, alltag: 6, 'fremd-aktuell': 10, 'fremd-kindheit': 10, phq9: 2, gad7: 2, differenzial: 8, anamnese: 20, unterlagen: 5, arztfragen: 3 };
+const MODULE_MINUTES = { teilhabe: 4, wohlbefinden: 1, stoffwechsel: 5, person: 5, asrs: 4, 'dsm-aktuell': 15, 'dsm-kindheit': 15, 'kindheit-skala': 6, emotion: 5, alltag: 6, 'fremd-aktuell': 10, 'fremd-kindheit': 10, phq9: 2, gad7: 2, differenzial: 8, anamnese: 20, unterlagen: 5, arztfragen: 3 };

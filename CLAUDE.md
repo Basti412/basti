@@ -28,6 +28,8 @@ Script order in `index.html`: `data.js` (content, plain top-level globals) then 
 
 Adding a questionnaire = add items + a `MODULES` entry; rendering, progress and focus mode follow automatically. Scoring must be added in `app.js`.
 
+**Guideline versions.** `state.ui.leitlinie` is `'gueltig'` (current S3 guideline, default) or `'entwurf2026'` (consultation draft of 22.05.2026, not final). Modules, form fields and checklist items marked `only: 'entwurf2026'` exist only in the draft view. Always iterate active content via `mods()` / `onlyOk` (never raw `MODULES` except for the `MOD` lookup), and branch draft-specific logic on `isDraft()`. Draft-only texts live in `ABLAUF_2026`, `NEU_2026` and `SOURCES_2026` in `data.js`; they summarize secondary sources, so keep the „Entwurf – nicht final“ labelling.
+
 **`app.js` flow:**
 - State: one object in `localStorage` under `STORE_KEY = 'adhs-diagnosemappe-v1'`. **Do not rename the key** (it predates the product rename; changing it orphans existing user data). Answers live in `state.answers[moduleId][fieldId]`; example notes use `<itemId>_ex`. `state.ui` holds view settings, `state.pos` the focus-mode position.
 - `render()` routes on `location.hash` and picks the view by module type. Scale/dsm/fremd/form modules render either in **focus mode** (one step per screen via `stepsOf()`/`goStep()`) or list mode, per `state.ui.mode`.
